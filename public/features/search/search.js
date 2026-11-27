@@ -80,6 +80,12 @@ const hideResults = (dom) => {
   dom.searchModal.classList.remove("is-focused");
 };
 
+const getPriority = (type) => {
+  if (type === 'movie' || type === 'music') return 1;
+  if (type === 'note' || type === 'recipe' || type === 'todo_list') return 2;
+  return 3;
+};
+
 const renderResults = (results, { dom, onResultClick }) => {
   if (!dom.searchResults) return;
   dom.searchResults.innerHTML = "";
@@ -89,41 +95,62 @@ const renderResults = (results, { dom, onResultClick }) => {
     return;
   }
 
-  results.forEach(({ item, matchContext }) => {
+  let processedResults = results.filter(({ item }) => item.type !== 'box');
+  processedResults.sort((a, b) => getPriority(a.item.type) - getPriority(b.item.type));
+
+  if (!processedResults.length) {
+    dom.searchResults.innerHTML = '<p class="text-center text-secondary small p-3">Nessun risultato</p>';
+    return;
+  }
+
+  let currentCategory = null;
+
+  processedResults.forEach(({ item }) => {
+    const itemCategory = getPriority(item.type) === 1 ? 'Media' : 'Contenuti Personali';
+    if (currentCategory !== itemCategory) {
+      currentCategory = itemCategory;
+      const dividerEl = document.createElement("div");
+      dividerEl.className = "search-category-divider px-2 py-1 mt-2 mb-1 text-uppercase fw-bold";
+      dividerEl.style.fontSize = "0.65rem";
+      dividerEl.style.color = "var(--text-icons)";
+      dividerEl.style.letterSpacing = "0.5px";
+      dividerEl.textContent = itemCategory;
+      dom.searchResults.appendChild(dividerEl);
+    }
+
     const resultEl = document.createElement("div");
     resultEl.className = "result-item";
     resultEl.dataset.id = item.id;
 
-    const contextHTML = matchContext 
-      ? `<span class="result-item-context">${matchContext}</span>`
-      : "";
+    const coverUrl = item.payload?.poster_path || item.payload?.cover || item.payload?.album_cover || item.payload?.artworkUrl || '';
+    const imageSrc = coverUrl.startsWith('http') ? coverUrl : (coverUrl.startsWith('/') ? 'https://image.tmdb.org/t/p/w92' + coverUrl : '');
 
-    let visualHTML = '';
-    const posterPath = item.payload?.poster_path;
-    const mediaType = item.payload?.media_type || 'movie';
+    let badgeText = item.type === 'music' ? "Album" : (item.type === 'movie' ? "Film" : (item.type === 'note' ? "Nota" : (item.type === 'recipe' ? "Ricetta" : "Elemento")));
 
-    if (item.type === 'movie' && posterPath) {
-        let badgeText = mediaType === 'tv' ? "Serie TV / Anime" : "Film";
-        let rating = item.payload?.vote_average ? Number(item.payload.vote_average).toFixed(1) : "0.0";
-        visualHTML = `
-          <div class="position-relative d-inline-block">
-            <img src="https://image.tmdb.org/t/p/w92${posterPath}" alt="poster" class="search-result-thumb">
-            <div class="position-absolute d-flex flex-column gap-1" style="top: 4px; right: -12px;">
-              <span class="glass-text" style="font-size: 0.55rem; padding: 0.2rem 0.4rem; white-space: nowrap;">${badgeText}</span>
-              <span class="glass-text" style="font-size: 0.55rem; padding: 0.2rem 0.4rem; white-space: nowrap;"><i class="bi bi-star-fill" style="color: #F5C518;"></i> ${rating}</span>
-            </div>
-          </div>`;
-    } else {
-        visualHTML = `<div class="result-icon-wrapper"><i class="bi ${getIconForType(item.type)} result-item-icon"></i></div>`;
+    let titleHTML = `<span class="result-item-label">${item.title || '(senza titolo)'}</span>`;
+    if (item.type === 'music' && item.payload?.artist) {
+        titleHTML = `
+          <div class="search-result-text-block">
+            <span class="result-item-label">${item.title || '(senza titolo)'}</span>
+            <span class="result-item-subtitle" style="font-size: 0.75em; color: var(--text-secondary);">${item.payload.artist}</span>
+          </div>
+        `;
     }
 
-    resultEl.innerHTML = `
-      ${visualHTML}
-      <div class="result-text-wrapper">
-        <span class="result-item-label">${item.title || '(senza titolo)'}</span>
-        ${contextHTML}
-      </div>
-    `;
+    let thumbClass = item.type === 'music' ? 'search-result-thumb square' : 'search-result-thumb';
+
+    let leftSideHTML = `
+      <div class="search-result-left">
+        ${imageSrc ? `<img src="${imageSrc}" alt="cover" class="${thumbClass}">` : `<i class="bi ${getIconForType(item.type)} result-item-icon"></i>`}
+        ${titleHTML}
+      </div>`;
+
+    let rightSideHTML = `
+      <div class="search-result-right">
+        <span class="search-result-badge badge-type">${badgeText}</span>
+      </div>`;
+
+    resultEl.innerHTML = leftSideHTML + rightSideHTML;
 
     resultEl.addEventListener("click", () => {
       onResultClick(item);
