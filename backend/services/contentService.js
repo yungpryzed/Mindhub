@@ -20,13 +20,13 @@ class contentService {
 
   static async createContent(userId, data) {
     const { type, title, tags, payload, parent_id, position, status, content_data } = data;
-    
+
     if (!title) {
       const err = new Error("Il Titolo è obbligatorio");
       err.status = 400;
       throw err;
     }
-    
+
     const allowedBaseTypes = ["note", "todo_list", "recipe", "movie", "music", "box"];
     if (!allowedBaseTypes.includes(type)) {
       const err = new Error("Tipo di contenuto non consentito");
@@ -36,56 +36,56 @@ class contentService {
 
     let activeFolderType = "root";
     if (parent_id) {
-       const parentQuery = await pool.query("SELECT * FROM contents WHERE id = $1 AND user_id = $2", [parent_id, userId]);
-       if (parentQuery.rows.length === 0) {
-          const err = new Error("Cartella di destinazione non trovata");
-          err.status = 404;
-          throw err;
-       }
-       const parent = parentQuery.rows[0];
-       if (parent.type !== "box") {
-          const err = new Error("Il parent specificato non è una cartella valida.");
-          err.status = 403;
-          throw err;
-       }
-       
-       let rawType = parent.payload?.allowed_type || parent.payload?.content_type;
-       if (!rawType) {
-         const title = (parent.title || "").toLowerCase();
-         if (/(film|movie)/.test(title)) rawType = "movie";
-         else if (/(todo|to-do|task|lista)/.test(title)) rawType = "todo_list";
-         else if (/(ricett|recipe|cucin)/.test(title)) rawType = "recipe";
-         else if (/(music|album|canzon)/.test(title)) rawType = "music";
-         else rawType = "note";
-       }
+      const parentQuery = await pool.query("SELECT * FROM contents WHERE id = $1 AND user_id = $2", [parent_id, userId]);
+      if (parentQuery.rows.length === 0) {
+        const err = new Error("Cartella di destinazione non trovata");
+        err.status = 404;
+        throw err;
+      }
+      const parent = parentQuery.rows[0];
+      if (parent.type !== "box") {
+        const err = new Error("Il parent specificato non è una cartella valida.");
+        err.status = 403;
+        throw err;
+      }
 
-       activeFolderType = rawType.toLowerCase();
+      let rawType = parent.payload?.allowed_type || parent.payload?.content_type;
+      if (!rawType) {
+        const title = (parent.title || "").toLowerCase();
+        if (/(film|movie)/.test(title)) rawType = "movie";
+        else if (/(todo|to-do|task|lista)/.test(title)) rawType = "todo_list";
+        else if (/(ricett|recipe|cucin)/.test(title)) rawType = "recipe";
+        else if (/(music|album|canzon)/.test(title)) rawType = "music";
+        else rawType = "note";
+      }
 
-       if (['notes', 'pensieri', 'pensiero', 'nota'].includes(activeFolderType)) {
-          activeFolderType = 'note';
-       } else if (['music', 'musica', 'album', 'canzone', 'canzoni'].includes(activeFolderType)) {
-          activeFolderType = 'music';
-       } else if (['recipe', 'ricetta', 'ricette'].includes(activeFolderType)) {
-          activeFolderType = 'recipe';
-       } else if (['todo', 'to-do', 'todo_list', 'task', 'lista'].includes(activeFolderType)) {
-          activeFolderType = 'todo_list';
-       } else if (['movie', 'film', 'serie'].includes(activeFolderType)) {
-          activeFolderType = 'movie';
-       }
+      activeFolderType = rawType.toLowerCase();
+
+      if (['notes', 'pensieri', 'pensiero', 'nota'].includes(activeFolderType)) {
+        activeFolderType = 'note';
+      } else if (['music', 'musica', 'album', 'canzone', 'canzoni'].includes(activeFolderType)) {
+        activeFolderType = 'music';
+      } else if (['recipe', 'ricetta', 'ricette'].includes(activeFolderType)) {
+        activeFolderType = 'recipe';
+      } else if (['todo', 'to-do', 'todo_list', 'task', 'lista'].includes(activeFolderType)) {
+        activeFolderType = 'todo_list';
+      } else if (['movie', 'film', 'serie'].includes(activeFolderType)) {
+        activeFolderType = 'movie';
+      }
     }
 
     const allowedForFolder = PERMISSION_MATRIX[activeFolderType] || PERMISSION_MATRIX.root;
     if (!allowedForFolder.includes(type)) {
-       const err = new Error(`Violazione permessi: impossibile creare '${type}' in questo contesto.`);
-       err.status = 403;
-       throw err;
+      const err = new Error(`Violazione permessi: impossibile creare '${type}' in questo contesto.`);
+      err.status = 403;
+      throw err;
     }
 
     const result = await pool.query(
       "INSERT INTO contents (user_id, type, title, tags, payload, parent_id, position, status, content_data) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING *",
       [userId, type, title, tags || [], payload ?? {}, parent_id || null, position || 0, status || null, content_data || null]
     );
-    
+
     return result.rows[0];
   }
 
@@ -98,7 +98,7 @@ class contentService {
       `SELECT * FROM contents WHERE user_id = $1 AND ${parentClause} ORDER BY position ASC`,
       params
     );
-    
+
     return result.rows;
   }
 
@@ -107,7 +107,7 @@ class contentService {
       "SELECT id, title, parent_id, type, payload, created_at, updated_at FROM contents WHERE user_id = $1 AND type = 'box' ORDER BY title ASC",
       [userId]
     );
-    
+
     return result.rows;
   }
 
@@ -116,8 +116,22 @@ class contentService {
       "SELECT * FROM contents WHERE user_id = $1 AND parent_id = $2 ORDER BY position ASC",
       [userId, parent_id]
     );
-    
+
     return result.rows;
+  }
+
+  // ELements move
+  static async validateDestinationFolder(userId, targetFolderId) {
+    const folderResult = await pool.query(
+      "SELECT id FROM contents WHERE id = $1 AND user_id = $2 AND type = 'box'",
+      [targetFolderId, userId]
+    );
+
+    if (folderResult.rows.length === 0) {
+      const err = new Error("Cartella di destinazione non trovata o non autorizzata.");
+      err.status = 403;
+      throw err;
+    }
   }
 
   static async bulkMove(userId, itemIds, targetFolderId) {
@@ -125,6 +139,10 @@ class contentService {
       const err = new Error("itemIds è obbligatorio.");
       err.status = 400;
       throw err;
+    }
+
+    if (targetFolderId !== null && targetFolderId !== undefined) {
+      await this.validateDestinationFolder(userId, targetFolderId);
     }
 
     const result = await pool.query(
@@ -141,7 +159,7 @@ class contentService {
 
   static async mergeToFolder(userId, source_id, target_id, type, folder_title) {
     await pool.query("BEGIN");
-    
+
     try {
       const itemsResult = await pool.query(
         "SELECT id, parent_id, position FROM contents WHERE user_id = $1 AND id = ANY($2::uuid[])",
@@ -156,7 +174,7 @@ class contentService {
 
       const parentId = itemsResult.rows[0].parent_id;
       const sameParent = itemsResult.rows.every((row) => row.parent_id === parentId);
-      
+
       if (!sameParent) {
         const err = new Error("Gli elementi non sono nello stesso contenitore.");
         err.status = 400;
@@ -169,7 +187,7 @@ class contentService {
         "INSERT INTO contents (user_id, type, title, tags, payload, parent_id, position) VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING *",
         [userId, "box", folder_title, [], { content_type: type }, parentId, minPosition]
       );
-      
+
       const folder = folderResult.rows[0];
 
       await pool.query(
@@ -184,7 +202,7 @@ class contentService {
 
       await pool.query("COMMIT");
       return folder;
-      
+
     } catch (error) {
       await pool.query("ROLLBACK");
       throw error;
@@ -210,7 +228,7 @@ class contentService {
       "UPDATE contents SET status = $1, position = COALESCE($2, position) WHERE id = $3 AND user_id = $4 AND type = $5 RETURNING *",
       [status, position ?? null, id, userId, "movie"]
     );
-    
+
     return result.rows[0];
   }
 
@@ -231,7 +249,7 @@ class contentService {
        RETURNING id`,
       [id, userId]
     );
-    
+
     return result.rows[0];
   }
 
@@ -245,7 +263,14 @@ class contentService {
     if (tags !== undefined) { fields.push(`tags = $${index}`); values.push(tags); index++; }
     if (payload !== undefined) { fields.push(`payload = $${index}`); values.push(payload); index++; }
     if (type !== undefined) { fields.push(`type = $${index}`); values.push(type); index++; }
-    if (parent_id !== undefined) { fields.push(`parent_id = $${index}`); values.push(parent_id); index++; }
+    if (parent_id !== undefined) {
+      if (parent_id !== null) {
+        await this.validateDestinationFolder(userId, parent_id);
+      }
+      fields.push(`parent_id = $${index}`);
+      values.push(parent_id);
+      index++;
+    }
     if (position !== undefined) { fields.push(`position = $${index}`); values.push(position); index++; }
     if (status !== undefined) { fields.push(`status = $${index}`); values.push(status); index++; }
     if (content_data !== undefined) { fields.push(`content_data = $${index}`); values.push(content_data); index++; }
@@ -258,7 +283,7 @@ class contentService {
       `UPDATE contents SET ${fields.join(", ")} WHERE id = $${index} AND user_id = $${index + 1} RETURNING *`,
       values
     );
-    
+
     return result.rows[0];
   }
 
