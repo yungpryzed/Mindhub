@@ -3,6 +3,11 @@
 
 const jwt = require("jsonwebtoken"); // Libreria per creare e verificare i token JWT (Permettono solo a determinati utenti di accedere a determinate rotte)
 
+const jwtSecret = process.env.JWT_SECRET;
+if (!jwtSecret || jwtSecret.length < 32) {
+  throw new Error("JWT_SECRET must be set and contain at least 32 characters");
+}
+
 //  req: richiesta dell'utente
 //  res: risposta del server
 //  next: funzione che dice "ok, puoi entrare adesso"   
@@ -18,11 +23,8 @@ const authMiddleware = (req, res, next) => {
   const token = authHeader.split(" ")[1];
 
   try {
-    if (!process.env.JWT_SECRET) {
-      throw new Error("JWT_SECRET is not set"); // Classico controllo per vedere se .env è configurato
-    }
     // verify controlla se il token è valido e non scaduto, se è tutto ok, restituisce il payload (i dati dentro il token, come id e email dell'utente)
-    const payload = jwt.verify(token, process.env.JWT_SECRET);
+    const payload = jwt.verify(token, jwtSecret);
     req.user = payload; // payload è un oggetto con id e email, lo mettiamo dentro req.user così le rotte protette possono sapere chi è l'utente che sta facendo la richiesta
 
     return next();
